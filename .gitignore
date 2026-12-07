@@ -1,0 +1,14 @@
+@"
+.env
+jarvis-backend/.env
+jarvis-frontend/.env
+*.db
+screenshots/
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+node_modules/
+dist/
+.vscode/
+"@ | Set-Content -Path .gitignore -Encoding ascii
