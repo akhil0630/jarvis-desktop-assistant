@@ -2,6 +2,8 @@ import os
 import subprocess
 import time
 import pyautogui
+import subprocess
+import webbrowser
 
 pyautogui.FAILSAFE = True  # Move mouse to top-left corner to emergency-stop
 
@@ -21,7 +23,53 @@ KEY_ALIASES = {
     "return": "enter",
     "delete": "del",
 }
+ACTIVE_MODES = {
+    "coding": [],
+}
 
+def activate_coding_mode() -> str:
+    """Launch Coding Mode apps and record them for later cleanup."""
+    launched_exes = []
+
+    # 1. Launch VS Code (adjust or add apps like "wt.exe" for Windows Terminal)
+    try:
+        subprocess.Popen(["code"], shell=True)
+        launched_exes.append("Code.exe")
+    except Exception as e:
+        print(f"[CODING MODE] Failed to launch VS Code: {e}")
+
+    # 2. Open developer reference tabs
+    webbrowser.open("https://github.com")
+
+    # Save active session state (avoid adding msedge.exe/chrome.exe so your JARVIS HUD tab stays open)
+    ACTIVE_MODES["coding"] = list(set(ACTIVE_MODES["coding"] + launched_exes))
+
+    return "Coding mode activated. VS Code and GitHub are ready."
+
+
+def deactivate_coding_mode() -> str:
+    """Gracefully close apps that were opened by Coding Mode."""
+    apps_to_close = ACTIVE_MODES.get("coding") or ["Code.exe"]
+    closed = []
+    already_closed = []
+
+    for exe in apps_to_close:
+        # Graceful close (no /F) so VS Code prompts if files are unsaved
+        result = subprocess.run(
+            ["taskkill", "/IM", exe],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode == 0:
+            closed.append(exe.replace(".exe", ""))
+        else:
+            already_closed.append(exe.replace(".exe", ""))
+
+    ACTIVE_MODES["coding"] = []
+
+    if closed:
+        return f"Coding mode deactivated. Closed: {', '.join(closed)}."
+    return "Coding mode deactivated. All workspace apps were already closed."
 
 # --- Mouse Controls ---
 def move_mouse(x: int, y: int, relative: bool = False) -> str:

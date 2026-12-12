@@ -12,3 +12,4 @@ node_modules/
 dist/
 .vscode/
 "@ | Set-Content -Path .gitignore -Encoding ascii
+browser_profile/

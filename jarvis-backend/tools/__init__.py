@@ -32,6 +32,7 @@ from .automation_tools import (
 )
 from .file_tools import find_file, open_folder, open_file, launch_workspace
 from .routine_tools import run_routine, list_routines
+from .weather_tools import get_weather
 
 ALL_TOOLS = [
     get_current_time,

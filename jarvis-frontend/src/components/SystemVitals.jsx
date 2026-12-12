@@ -1,76 +1,45 @@
-import { useEffect, useState } from "react";
-import { getSystemVitals } from "../services/jarvisApi";
+export default function SystemVitals({ vitals }) {
+  if (!vitals) {
+    return <div className="vitals-bar">Telemetry offline</div>;
+  }
 
-export default function SystemVitals({ backendOnline }) {
-  const [vitals, setVitals] = useState({
-    cpu: 0,
-    ram: 0,
-    battery: null,
-    charging: false,
-  });
-
-  useEffect(() => {
-    if (!backendOnline) return;
-
-    let active = true;
-
-    const fetchVitals = async () => {
-      try {
-        const data = await getSystemVitals();
-        if (active) setVitals(data);
-      } catch {
-        // Ignore transient polling errors
-      }
-    };
-
-    fetchVitals();
-    const interval = setInterval(fetchVitals, 5000);
-
-    return () => {
-      active = false;
-      clearInterval(interval);
-    };
-  }, [backendOnline]);
+  const cpu = Math.round(vitals.cpu_percent ?? 0);
+  const ram = Math.round(vitals.ram_percent ?? 0);
+  const battery = vitals.battery_percent != null ? Math.round(vitals.battery_percent) : null;
 
   return (
-    <div className="vitals-section">
-      <span className="section-label">LIVE SYSTEM VITALS</span>
-      <div className="vitals-grid">
-        <div className="vital-card">
-          <div className="vital-row">
-            <span>CPU</span>
-            <strong>{vitals.cpu}%</strong>
-          </div>
-          <div className="vital-bar">
-            <div className="vital-fill" style={{ width: `${vitals.cpu}%` }} />
-          </div>
+    <div className="vitals-bar">
+      <div className="vital-item">
+        <div className="vital-head">
+          <span>CPU</span>
+          <span>{cpu}%</span>
         </div>
-
-        <div className="vital-card">
-          <div className="vital-row">
-            <span>RAM</span>
-            <strong>{vitals.ram}%</strong>
-          </div>
-          <div className="vital-bar">
-            <div className="vital-fill" style={{ width: `${vitals.ram}%` }} />
-          </div>
+        <div className="vital-track">
+          <div className={`vital-fill ${cpu > 80 ? "warn" : ""}`} style={{ width: `${cpu}%` }} />
         </div>
-
-        {vitals.battery !== null && (
-          <div className="vital-card">
-            <div className="vital-row">
-              <span>BATTERY {vitals.charging ? "⚡" : ""}</span>
-              <strong>{vitals.battery}%</strong>
-            </div>
-            <div className="vital-bar">
-              <div
-                className="vital-fill"
-                style={{ width: `${vitals.battery}%` }}
-              />
-            </div>
-          </div>
-        )}
       </div>
+
+      <div className="vital-item">
+        <div className="vital-head">
+          <span>RAM</span>
+          <span>{ram}%</span>
+        </div>
+        <div className="vital-track">
+          <div className={`vital-fill ${ram > 85 ? "warn" : ""}`} style={{ width: `${ram}%` }} />
+        </div>
+      </div>
+
+      {battery !== null && (
+        <div className="vital-item">
+          <div className="vital-head">
+            <span>BAT {vitals.battery_plugged ? "⚡" : ""}</span>
+            <span>{battery}%</span>
+          </div>
+          <div className="vital-track">
+            <div className={`vital-fill ${battery < 20 ? "warn" : ""}`} style={{ width: `${battery}%` }} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

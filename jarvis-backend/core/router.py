@@ -1,7 +1,10 @@
 import re
+import webbrowser
+
 from tools.system_tools import get_current_time, get_system_status, open_app
 from tools.web_tools import play_on_youtube, search_google, search_spotify
-from tools.briefing_tools import get_weather, get_news, get_daily_briefing
+from tools.briefing_tools import get_news, get_daily_briefing
+from tools.weather_tools import get_weather
 from tools.media_tools import (
     media_play_pause,
     media_next_track,
@@ -11,7 +14,6 @@ from tools.media_tools import (
     volume_mute,
 )
 from tools.notes_tools import add_note, list_notes, delete_note
-from tools.desktop_tools import take_screenshot, read_clipboard, copy_to_clipboard
 from tools.desktop_tools import (
     take_screenshot,
     screenshot_website,
@@ -30,9 +32,12 @@ from tools.automation_tools import (
     close_desktop_app,
     restart_desktop_app,
     window_action,
+    activate_coding_mode,
+    deactivate_coding_mode,
 )
 from tools.file_tools import find_file, open_folder, open_file, launch_workspace
 from tools.routine_tools import run_routine, list_routines
+from tools.web_agent import run_web_agent
 
 KNOWN_APPS = {"notepad", "calculator", "chrome", "vscode", "cmd", "explorer"}
 
@@ -90,6 +95,7 @@ def route_local_command(text: str) -> dict | None:
         media_previous_track()
         print("[LOCAL] media_previous_track")
         return {"reply": "Going back to the previous track.", "action": "local:media_previous_track"}
+
     if re.search(
         r"\b(volume up|sound up|audio up|louder|(?:increase|raise|turn up|boost)\s+(?:the\s+)?(?:volume|sound|audio))\b",
         cmd,
@@ -109,10 +115,12 @@ def route_local_command(text: str) -> dict | None:
         volume_down(steps)
         print(f"[LOCAL] volume_down({steps})")
         return {"reply": f"Volume turned down by {steps * 2}%.", "action": "local:volume_down"}
+
     if re.search(r"\b(mute|unmute|mute volume|mute audio)\b", cmd):
         volume_mute()
         print("[LOCAL] volume_mute")
         return {"reply": "Toggled mute.", "action": "local:volume_mute"}
+
     # 4.5. Notes & Reminders (Zero Quota)
     note_add_match = re.match(
         r"^(?:take a note|add note|save note|note that|remember that|remind me to)\s*:?\s*(.+)$",
@@ -136,6 +144,7 @@ def route_local_command(text: str) -> dict | None:
         reply = delete_note(note_id)
         print(f"[LOCAL] delete_note({note_id}) -> {reply}")
         return {"reply": reply, "action": "local:delete_note"}
+
     # 4.8. Weather, News & Daily Briefing (Zero Quota)
     if re.search(r"\b(daily briefing|morning briefing|give me my briefing|brief me)\b", cmd):
         city_match = re.search(r"\b(?:in|for)\s+([a-z\s]+)$", cmd)
@@ -144,11 +153,38 @@ def route_local_command(text: str) -> dict | None:
         print(f"[LOCAL] get_daily_briefing({city})")
         return {"reply": reply, "action": "local:get_daily_briefing"}
 
-    if re.search(r"\b(weather|temperature|forecast)\b", cmd):
-        city_match = re.search(r"\b(?:in|for|at)\s+([a-z\s]+)$", cmd)
-        city = city_match.group(1).strip() if city_match else ""
+    if re.search(r"\b(weather|temperature|forecast)\b", cmd, re.IGNORECASE):
+        text_lower = cmd.lower().strip(" ?.!,'\"")
+        city = ""
+
+        after_match = re.search(
+            r"\b(?:weather|temperature|forecast)(?:\s+report|\s+update)?\s+(?:in|for|at|of)\s+([a-zA-Z\s,.-]+?)(?:\s+(?:today|tomorrow|now|right now|please))?$",
+            text_lower,
+        )
+        before_match = re.search(
+            r"^([a-zA-Z\s,.-]+?)\s+(?:weather|temperature|forecast)\b",
+            text_lower,
+        )
+
+        if after_match:
+            city = after_match.group(1).strip(" ?.!,'\"")
+        elif before_match:
+            candidate = before_match.group(1).strip(" ?.!,'\"")
+            if candidate not in {
+                "what is",
+                "whats",
+                "what is the",
+                "check",
+                "get",
+                "show",
+                "tell me",
+                "today",
+                "todays",
+            }:
+                city = candidate
+
         reply = get_weather(city)
-        print(f"[LOCAL] get_weather({city})")
+        print(f"[LOCAL] get_weather({city!r})")
         return {"reply": reply, "action": "local:get_weather"}
 
     if re.search(r"\b(news|headlines)\b", cmd):
@@ -162,6 +198,7 @@ def route_local_command(text: str) -> dict | None:
         reply = get_news(topic=topic, count=5)
         print(f"[LOCAL] get_news({topic})")
         return {"reply": reply, "action": "local:get_news"}
+
     # 4.85. Open Website + Take Screenshot (Zero Quota)
     site_ss_match = re.search(
         r"(?:open\s+([a-z0-9.-]+)\s+(?:and\s+)?(?:take\s+a\s+)?screenshot"
@@ -174,6 +211,7 @@ def route_local_command(text: str) -> dict | None:
             reply = screenshot_website(site, wait_seconds=4)
             print(f"[LOCAL] screenshot_website({site}) -> {reply}")
             return {"reply": reply, "action": "local:screenshot_website"}
+
     # 4.9. Screenshot & Clipboard Tools (Zero Quota)
     if re.search(r"\b(take a screenshot|capture screen|screenshot|screen capture)\b", cmd):
         label_match = re.search(r"\b(?:named|called|as)\s+([a-z0-9_-]+)\b", cmd)
@@ -194,6 +232,7 @@ def route_local_command(text: str) -> dict | None:
             reply = copy_to_clipboard(content)
             print(f"[LOCAL] copy_to_clipboard -> {content}")
             return {"reply": reply, "action": "local:copy_to_clipboard"}
+
     # 4.95. Power & Timers (Zero Quota)
     if re.search(r"\b(lock pc|lock screen|lock my pc|lock computer)\b", cmd):
         return {"reply": lock_pc(), "action": "local:lock_pc"}
@@ -251,7 +290,6 @@ def route_local_command(text: str) -> dict | None:
     if type_match:
         return {"reply": type_text(type_match.group(1)), "action": "local:type_text"}
 
-    # Named & Custom Hotkeys
     if re.search(r"\b(ctrl\s*\+\s*c|control c|press copy)\b", cmd):
         return {"reply": press_hotkey(["ctrl", "c"]), "action": "local:hotkey"}
     if re.search(r"\b(ctrl\s*\+\s*shift\s*\+\s*esc|task manager)\b", cmd):
@@ -285,13 +323,15 @@ def route_local_command(text: str) -> dict | None:
 
     if re.search(r"\b(maximize|maximize window)\b", cmd):
         return {"reply": window_action("maximize"), "action": "local:maximize_window"}
+
     # 4.98. Local File/Folder Search & Workspaces (Zero Quota)
     ws_match = re.search(r"\b(?:launch|open|start)\s+([a-z0-9_-]+)\s+workspace\b", cmd)
     if ws_match:
         ws_name = ws_match.group(1).strip()
         return {"reply": launch_workspace(ws_name), "action": "local:launch_workspace"}
 
-    find_match = re.match(r"^(?:find|search|locate)\s+(?:file|folder)?\s*(.+)$", cmd)
+    # Requires "file" or "folder" so general "search ..." queries go to Gemini on-screen
+    find_match = re.match(r"^(?:find|search|locate)\s+(?:file|folder)\s+(.+)$", cmd)
     if find_match:
         target = find_match.group(1).strip()
         if target:
@@ -304,9 +344,30 @@ def route_local_command(text: str) -> dict | None:
     file_match = re.match(r"^open\s+file\s+(.+)$", cmd)
     if file_match:
         return {"reply": open_file(file_match.group(1).strip()), "action": "local:open_file"}
+
     # 4.99. Multi-Step Voice Routines & Macros (Zero Quota)
     if re.search(r"\b(list routines|show routines|what routines|my routines)\b", cmd):
         return {"reply": list_routines(), "action": "local:list_routines"}
+
+    # Check DEACTIVATE first so it never triggers activate
+    if re.search(
+        r"\b(deactivate|disable|exit|stop|end|close|turn off)\s+(?:the\s+)?cod(?:e|ing)\s*mode\b",
+        cmd,
+        re.IGNORECASE,
+    ):
+        reply = deactivate_coding_mode()
+        print("[LOCAL] deactivate_coding_mode()")
+        return {"reply": reply, "action": "local:deactivate_coding_mode"}
+
+    # Check ACTIVATE second
+    if re.search(
+        r"\b(?:activate|start|enable|open|launch|turn on)?\s*(?:the\s+)?cod(?:e|ing)\s*mode\b",
+        cmd,
+        re.IGNORECASE,
+    ):
+        reply = activate_coding_mode()
+        print("[LOCAL] activate_coding_mode()")
+        return {"reply": reply, "action": "local:activate_coding_mode"}
 
     routine_match = re.search(
         r"\b(?:activate|start|run|enable)?\s*(study|coding|focus|morning)\s*(?:mode|routine)\b",
@@ -315,7 +376,15 @@ def route_local_command(text: str) -> dict | None:
     if routine_match:
         name = routine_match.group(1)
         return {"reply": run_routine(name), "action": f"local:routine_{name}"}
-
+# 4.995. Autonomous Multi-Step Web Agent (Any Website)
+    if re.search(
+        r"\b(open|go to|visit)\s+[a-z0-9.-]+\s+and\s+(search|find|play|click|add|order|check|open|watch)\b",
+        cmd,
+        re.IGNORECASE,
+    ) or re.search(r"\b(add\s+to\s+cart|play\s+.+\s+on\s+spotify)\b", cmd, re.IGNORECASE):
+        reply = run_web_agent(text)
+        print(f"[WEB AGENT] Queued -> {text}")
+        return {"reply": reply, "action": "agent:web_browser"}
     # 5. Play on YouTube
     yt_match = re.match(r"^play\s+(.+?)(?:\s+on\s+youtube)?$", cmd)
     if yt_match and "spotify" not in cmd:
@@ -334,8 +403,13 @@ def route_local_command(text: str) -> dict | None:
             print(f"[LOCAL] search_spotify({song}) -> {result}")
             return {"reply": f"Searching {song} on Spotify.", "action": "local:search_spotify"}
 
-    # 7. Search Google
-    google_match = re.match(r"^(?:search google for|google)\s+(.+)$", cmd)
+    # 7. Open Google ONLY when explicitly requested; all other questions go to Gemini on-screen
+    if re.search(r"\bopen\s+google(\s+website)?\b", cmd, re.IGNORECASE):
+        webbrowser.open("https://www.google.com")
+        print("[LOCAL] open_google")
+        return {"reply": "Opening Google in your browser.", "action": "local:open_google"}
+
+    google_match = re.match(r"^search\s+google\s+for\s+(.+)$", cmd)
     if google_match:
         query = google_match.group(1).strip()
         if query:
@@ -343,5 +417,5 @@ def route_local_command(text: str) -> dict | None:
             print(f"[LOCAL] search_google({query}) -> {result}")
             return {"reply": f"Searching Google for {query}.", "action": "local:search_google"}
 
-    # No local match -> let Gemini handle it
+    # No local match -> let Gemini handle it and display the answer on-screen
     return None
