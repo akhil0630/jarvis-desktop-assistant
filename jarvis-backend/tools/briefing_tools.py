@@ -1,4 +1,6 @@
+import html
 import json
+import time
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -15,11 +17,22 @@ TOPIC_MAP = {
     "science": "SCIENCE",
     "world": "WORLD",
     "entertainment": "ENTERTAINMENT",
+    "health": "HEALTH",
+    "india": "NATION",
+    "nation": "NATION",
 }
+
+_WEATHER_CACHE: dict[str, tuple[float, str]] = {}
+_WEATHER_CACHE_TTL = 600  # 10 minutes
 
 
 def get_weather(city: str = "") -> str:
     """Fetches current weather for a city (or auto-detects by IP if blank) via wttr.in."""
+    cache_key = city.strip().lower()
+    cached = _WEATHER_CACHE.get(cache_key)
+    if cached and (time.monotonic() - cached[0]) < _WEATHER_CACHE_TTL:
+        return cached[1]
+
     location = urllib.parse.quote(city.strip()) if city.strip() else ""
     url = f"https://wttr.in/{location}?format=j1"
 
@@ -41,10 +54,12 @@ def get_weather(city: str = "") -> str:
         humidity = current["humidity"]
         desc = current["weatherDesc"][0]["value"]
 
-        return (
+        result = (
             f"Weather in {area_name}: {temp_c}°C (feels like {feels_c}°C), "
             f"{desc}, with {humidity}% humidity."
         )
+        _WEATHER_CACHE[cache_key] = (time.monotonic(), result)
+        return result
     except Exception:
         return "I couldn't fetch the weather right now. Please try again in a moment."
 
@@ -81,7 +96,7 @@ def get_news(topic: str = "", count: int = 5) -> str:
 
         headlines = []
         for idx, item in enumerate(items, start=1):
-            title = (item.findtext("title") or "").strip()
+            title = html.unescape((item.findtext("title") or "").strip())
             # Remove trailing " - Publisher Name" for cleaner voice output
             if " - " in title:
                 title = title.rsplit(" - ", 1)[0].strip()

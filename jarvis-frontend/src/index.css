@@ -1,4 +1,6 @@
 :root {
+  color-scheme: dark;
+
   /* Dark Stark Glassmorphism Palette */
   --bg-deep: #060a14;
   --glass-bg: rgba(13, 21, 38, 0.62);
@@ -21,7 +23,9 @@
   --radius-pill: 999px;
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
@@ -37,6 +41,18 @@ body,
   background-color: var(--bg-deep);
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
+}
+
+code,
+pre {
+  font-family: "JetBrains Mono", monospace;
 }
 
 /* Layered ambient glow + subtle Stark grid behind the glass */

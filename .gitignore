@@ -1,15 +1,32 @@
 @"
+# Environment variables
 .env
+.env.*
+*.local
+!.env.example
 jarvis-backend/.env
 jarvis-frontend/.env
+
+# Local databases & runtime data
 *.db
+*.sqlite*
 screenshots/
+browser_profile/
+
+# Python
 __pycache__/
 *.py[cod]
 venv/
 .venv/
+
+# Node / Vite
 node_modules/
 dist/
+dist-ssr/
+*.log
+
+# Editor
 .vscode/
+.idea/
+.DS_Store
 "@ | Set-Content -Path .gitignore -Encoding ascii
-browser_profile/

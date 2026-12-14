@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import "./AuthPages.css";
 
@@ -13,12 +13,24 @@ export default function RegisterPage() {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const { saveSession } = useAuth();
+  const { isAuthenticated, saveSession } = useAuth();
   const navigate = useNavigate();
+
+  if (isAuthenticated) {
+    return <Navigate to="/dashboard" replace />;
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+
+    const cleanName = fullName.trim();
+    const cleanEmail = email.trim();
+
+    if (cleanName.length < 2) {
+      setError("Full name must be at least 2 characters.");
+      return;
+    }
 
     if (password !== confirmPassword) {
       setError("Passwords do not match.");
@@ -30,15 +42,24 @@ export default function RegisterPage() {
       const res = await fetch(`${API_BASE}/api/auth/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ full_name: fullName, email, password }),
+        body: JSON.stringify({
+          full_name: cleanName,
+          email: cleanEmail,
+          password,
+        }),
       });
-      const data = await res.json();
+
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || "Registration failed");
 
       saveSession(data.access_token, data.user);
-      navigate("/dashboard");
+      navigate("/dashboard", { replace: true });
     } catch (err) {
-      setError(err.message);
+      setError(
+        err.message === "Failed to fetch"
+          ? "Cannot reach JARVIS backend. Make sure FastAPI is running."
+          : err.message
+      );
     } finally {
       setSubmitting(false);
     }
@@ -48,18 +69,26 @@ export default function RegisterPage() {
     <div className="auth-shell">
       <div className="hud-card auth-card">
         <div className="auth-header">
-          <div className="mini-reactor"><div className="mini-reactor-tri" /></div>
+          <div className="mini-reactor" aria-hidden="true">
+            <div className="mini-reactor-tri" />
+          </div>
           <h2>Create JARVIS Account</h2>
           <p>Set up your personalized AI workspace</p>
         </div>
 
-        {error && <div className="auth-alert error">{error}</div>}
+        {error && (
+          <div className="auth-alert error" role="alert">
+            {error}
+          </div>
+        )}
 
         <form className="auth-form" onSubmit={handleSubmit}>
           <div className="form-group">
-            <label>Full Name</label>
+            <label htmlFor="register-name">Full Name</label>
             <input
+              id="register-name"
               type="text"
+              autoComplete="name"
               required
               minLength={2}
               value={fullName}
@@ -69,9 +98,11 @@ export default function RegisterPage() {
           </div>
 
           <div className="form-group">
-            <label>Email Address</label>
+            <label htmlFor="register-email">Email Address</label>
             <input
+              id="register-email"
               type="email"
+              autoComplete="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -80,9 +111,11 @@ export default function RegisterPage() {
           </div>
 
           <div className="form-group">
-            <label>Password</label>
+            <label htmlFor="register-password">Password</label>
             <input
+              id="register-password"
               type="password"
+              autoComplete="new-password"
               required
               minLength={6}
               value={password}
@@ -92,9 +125,11 @@ export default function RegisterPage() {
           </div>
 
           <div className="form-group">
-            <label>Confirm Password</label>
+            <label htmlFor="register-confirm-password">Confirm Password</label>
             <input
+              id="register-confirm-password"
               type="password"
+              autoComplete="new-password"
               required
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}

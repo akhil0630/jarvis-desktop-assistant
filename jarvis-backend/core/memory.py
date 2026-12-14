@@ -1,12 +1,12 @@
 import sqlite3
-from pathlib import Path
 from datetime import datetime
+from pathlib import Path
 
 DB_PATH = Path(__file__).resolve().parent.parent / "jarvis.db"
 
 
 def _get_connection() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=10.0)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -19,7 +19,7 @@ def _ensure_column(conn: sqlite3.Connection, table: str, column: str, definition
 
 
 def init_db() -> None:
-    """Creates notes and chat_history tables and migrates user_id if missing."""
+    """Creates notes, chat_sessions, and chat_history tables and migrates missing columns."""
     with _get_connection() as conn:
         conn.execute(
             """
@@ -33,9 +33,20 @@ def init_db() -> None:
         )
         conn.execute(
             """
+            CREATE TABLE IF NOT EXISTS chat_sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS chat_history (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER NOT NULL DEFAULT 1,
+                session_id INTEGER,
                 sender TEXT NOT NULL,
                 text TEXT NOT NULL,
                 action TEXT,
@@ -43,9 +54,10 @@ def init_db() -> None:
             )
             """
         )
-        # Auto-migrate existing single-user tables without losing data
+        # Auto-migrate existing tables without losing data
         _ensure_column(conn, "notes", "user_id", "INTEGER NOT NULL DEFAULT 1")
         _ensure_column(conn, "chat_history", "user_id", "INTEGER NOT NULL DEFAULT 1")
+        _ensure_column(conn, "chat_history", "session_id", "INTEGER")
         conn.commit()
 
 
@@ -98,6 +110,7 @@ def log_message(
         )
         conn.commit()
 
+
 def get_recent_history(limit: int = 40, user_id: int = 1) -> list[dict]:
     with _get_connection() as conn:
         rows = conn.execute(
@@ -115,52 +128,14 @@ def get_recent_history(limit: int = 40, user_id: int = 1) -> list[dict]:
             (user_id, limit),
         ).fetchall()
         return [dict(row) for row in rows]
-def init_db() -> None:
-    """Creates notes, chat_sessions, and chat_history tables and migrates missing columns."""
-    with _get_connection() as conn:
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS notes (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL DEFAULT 1,
-                content TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS chat_sessions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
-                title TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS chat_history (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL DEFAULT 1,
-                session_id INTEGER,
-                sender TEXT NOT NULL,
-                text TEXT NOT NULL,
-                action TEXT,
-                created_at TEXT NOT NULL
-            )
-            """
-        )
-        _ensure_column(conn, "notes", "user_id", "INTEGER NOT NULL DEFAULT 1")
-        _ensure_column(conn, "chat_history", "user_id", "INTEGER NOT NULL DEFAULT 1")
-        _ensure_column(conn, "chat_history", "session_id", "INTEGER")
-        conn.commit()
 
 
 def clear_history(user_id: int = 1) -> None:
     with _get_connection() as conn:
         conn.execute("DELETE FROM chat_history WHERE user_id = ?", (user_id,))
         conn.commit()
+
+
 # --- ChatGPT-Style Sessions CRUD ---
 
 def create_session(user_id: int, title: str = "New Chat") -> dict:

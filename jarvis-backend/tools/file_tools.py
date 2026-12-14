@@ -39,7 +39,14 @@ WORKSPACES = {
 }
 
 
-def _scan_dir(root: Path, query_lower: str, matches: list[Path], max_results: int, max_depth: int = 4, depth: int = 0):
+def _scan_dir(
+    root: Path,
+    query_lower: str,
+    matches: list[Path],
+    max_results: int,
+    max_depth: int = 4,
+    depth: int = 0,
+):
     """Fast recursive search using os.scandir() while skipping heavy build folders."""
     if depth > max_depth or len(matches) >= max_results:
         return
@@ -53,11 +60,27 @@ def _scan_dir(root: Path, query_lower: str, matches: list[Path], max_results: in
                         continue
                     if query_lower in entry.name.lower():
                         matches.append(Path(entry.path))
-                    _scan_dir(Path(entry.path), query_lower, matches, max_results, max_depth, depth + 1)
+                    _scan_dir(
+                        Path(entry.path),
+                        query_lower,
+                        matches,
+                        max_results,
+                        max_depth,
+                        depth + 1,
+                    )
                 elif query_lower in entry.name.lower():
                     matches.append(Path(entry.path))
     except (PermissionError, OSError):
         return
+
+
+def _safe_startfile(path: Path) -> str | None:
+    """Opens a file or folder with its default Windows handler, returning an error string on failure."""
+    try:
+        os.startfile(str(path))
+        return None
+    except OSError as exc:
+        return f"Could not open '{path.name}': {exc}"
 
 
 def find_file(query: str, max_results: int = 5) -> str:
@@ -81,23 +104,33 @@ def find_file(query: str, max_results: int = 5) -> str:
 
 
 def open_folder(folder_name: str) -> str:
-    """Opens a common Windows folder in File Explorer."""
-    key = folder_name.strip().lower()
+    """Opens a common Windows folder or matching directory in File Explorer."""
+    raw = folder_name.strip()
+    if not raw:
+        return "Please specify which folder to open."
+
+    # 1. Direct path check
+    direct = Path(raw)
+    if direct.exists() and direct.is_dir():
+        err = _safe_startfile(direct)
+        return err or f"Opened folder {direct.name}."
+
+    # 2. Named shortcut check
+    key = raw.lower()
     target = COMMON_FOLDERS.get(key)
-
     if target and target.exists():
-        os.startfile(str(target))
-        return f"Opened {key} folder."
+        err = _safe_startfile(target)
+        return err or f"Opened {key} folder."
 
-    # Fallback: search for a matching folder name
+    # 3. Fallback recursive search
     matches: list[Path] = []
     for root in SEARCH_ROOTS:
         if root.exists():
             _scan_dir(root, key, matches, max_results=3)
     for m in matches:
         if m.is_dir():
-            os.startfile(str(m))
-            return f"Opened folder {m.name}."
+            err = _safe_startfile(m)
+            return err or f"Opened folder {m.name}."
 
     return f"Could not find a folder named '{folder_name}'."
 
@@ -115,8 +148,8 @@ def open_file(query: str) -> str:
 
     for m in matches:
         if m.is_file():
-            os.startfile(str(m))
-            return f"Opening {m.name}."
+            err = _safe_startfile(m)
+            return err or f"Opening {m.name}."
 
     return f"Could not find a file matching '{cleaned}'."
 
@@ -130,7 +163,10 @@ def launch_workspace(workspace_name: str) -> str:
         return f"Workspace '{workspace_name}' not found. Available workspaces: {available}."
 
     if ws.get("vscode"):
-        subprocess.Popen(["cmd", "/c", "code", ws["vscode"]], shell=False)
+        try:
+            subprocess.Popen(["cmd", "/c", "code", ws["vscode"]], shell=False)
+        except OSError as exc:
+            return f"Failed to launch VS Code for {key} workspace: {exc}"
 
     for url in ws.get("urls", []):
         webbrowser.open_new_tab(url)

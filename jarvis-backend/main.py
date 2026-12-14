@@ -1,14 +1,17 @@
+from contextlib import asynccontextmanager
+from pathlib import Path
 import traceback
+
 import psutil
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-from pathlib import Path
+from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
 from config import FRONTEND_ORIGIN
+from core.agent import run_agent
 from core.auth import get_current_user, init_auth_db
-from core.brain import process_command
 from core.memory import (
     clear_history,
     create_session,
@@ -24,16 +27,21 @@ from core.memory import (
     update_session_title,
 )
 from core.router import route_local_command
+from core.stream_agent import stream_command_events
 from routes.auth_routes import router as auth_router
-from core.agent import run_agent
 from tools.web_agent import get_web_agent_status
 
-# Initialize SQLite tables and prime non-blocking CPU counter once at startup
-init_auth_db()
-init_db()
-psutil.cpu_percent(interval=None)
 
-app = FastAPI(title="JARVIS Backend API")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Initialize SQLite tables and prime non-blocking CPU counter once at startup
+    init_auth_db()
+    init_db()
+    psutil.cpu_percent(interval=None)
+    yield
+
+
+app = FastAPI(title="JARVIS Backend API", lifespan=lifespan)
 app.include_router(auth_router)
 
 app.add_middleware(
@@ -43,25 +51,12 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 SCREENSHOT_DIR = Path(__file__).resolve().parent / "screenshots"
 SCREENSHOT_DIR.mkdir(exist_ok=True)
 
 # Serves files at http://127.0.0.1:8000/screenshots/<filename>.png
 app.mount("/screenshots", StaticFiles(directory=str(SCREENSHOT_DIR)), name="screenshots")
-
-
-@app.get("/api/screenshots")
-def list_screenshots(current_user: dict = Depends(get_current_user)):
-    files = sorted(
-        [f.name for f in SCREENSHOT_DIR.glob("*.png")],
-        reverse=True,
-    )
-    return {
-        "screenshots": [
-            {"name": name, "url": f"http://127.0.0.1:8000/screenshots/{name}"}
-            for name in files
-        ]
-    }
 
 
 class CommandRequest(BaseModel):
@@ -103,6 +98,20 @@ def get_system_vitals():
     }
 
 
+@app.get("/api/screenshots")
+def list_screenshots(current_user: dict = Depends(get_current_user)):
+    files = sorted(
+        [f.name for f in SCREENSHOT_DIR.glob("*.png")],
+        reverse=True,
+    )
+    return {
+        "screenshots": [
+            {"name": name, "url": f"http://127.0.0.1:8000/screenshots/{name}"}
+            for name in files
+        ]
+    }
+
+
 # --- Chat History (Scoped by user_id) ---
 
 @app.get("/api/history")
@@ -140,6 +149,57 @@ def remove_session(session_id: int, current_user: dict = Depends(get_current_use
     return {"message": "Session deleted"}
 
 
+# --- Streaming & Standard Command Execution ---
+
+@app.post("/api/command/stream")
+async def command_stream(payload: CommandRequest, current_user: dict = Depends(get_current_user)):
+    return StreamingResponse(
+        stream_command_events(
+            text=payload.text.strip(),
+            user_id=current_user["id"],
+            session_id=payload.session_id,
+            user_api_key=current_user.get("gemini_api_key"),
+        ),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@app.post("/api/command", response_model=CommandResponse)
+def run_command(req: CommandRequest, current_user: dict = Depends(get_current_user)):
+    user_id = current_user["id"]
+    text = req.text.strip()
+    session_id = req.session_id
+
+    if session_id is None:
+        session = create_session(user_id, title=text[:45])
+        session_id = session["id"]
+    else:
+        update_session_title(session_id, user_id, title=text[:45])
+
+    log_message("user", text, user_id=user_id, session_id=session_id)
+
+    try:
+        result = route_local_command(text, user_id=user_id) or run_agent(
+            text,
+            user_id=user_id,
+            user_api_key=current_user.get("gemini_api_key"),
+        )
+        reply = result.get("reply", "Done.") if isinstance(result, dict) else str(result)
+        action = result.get("action", "gemini") if isinstance(result, dict) else "gemini"
+    except Exception as e:
+        traceback.print_exc()
+        reply = f"Error processing command: {e}"
+        action = "error"
+
+    log_message("jarvis", reply, action=action, user_id=user_id, session_id=session_id)
+    return {"reply": reply, "action": action, "session_id": session_id}
+
+
 # --- Notes (Scoped by user_id) ---
 
 @app.get("/api/notes")
@@ -160,33 +220,8 @@ def delete_note(note_id: int, current_user: dict = Depends(get_current_user)):
     return {"message": "Note deleted"}
 
 
-# --- Command Execution (Scoped by user_id & session_id) ---
+# --- Autonomous Web Agent Status (Scoped by user_id) ---
 
-@app.post("/api/command", response_model=CommandResponse)
-def run_command(req: CommandRequest, current_user: dict = Depends(get_current_user)):
-    user_id = current_user["id"]
-    text = req.text.strip()
-    session_id = req.session_id
-
-    if session_id is None:
-        session = create_session(user_id, title=text[:45])
-        session_id = session["id"]
-    else:
-        update_session_title(session_id, user_id, title=text[:45])
-
-    log_message("user", text, user_id=user_id, session_id=session_id)
-
-    try:
-        result = route_local_command(text) or run_agent(text, user_id=user_id)
-        reply = result.get("reply", "Done.") if isinstance(result, dict) else str(result)
-        action = result.get("action", "gemini") if isinstance(result, dict) else "gemini"
-    except Exception as e:
-        traceback.print_exc()
-        reply = f"Error processing command: {e}"
-        action = "error"
-
-    log_message("jarvis", reply, action=action, user_id=user_id, session_id=session_id)
-    return {"reply": reply, "action": action, "session_id": session_id}
 @app.get("/api/agent/status")
-def agent_status():
-    return get_web_agent_status()
+def agent_status(current_user: dict = Depends(get_current_user)):
+    return get_web_agent_status(user_id=current_user["id"])

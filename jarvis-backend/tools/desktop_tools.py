@@ -1,11 +1,22 @@
 import os
+import time
+import webbrowser
 import winreg
 from datetime import datetime
 from pathlib import Path
+
 import pyautogui
 import pyperclip
-import time
-import webbrowser
+
+SITE_SHORTCUTS = {
+    "youtube": "https://www.youtube.com",
+    "google": "https://www.google.com",
+    "github": "https://github.com",
+    "gmail": "https://mail.google.com",
+    "chatgpt": "https://chatgpt.com",
+    "linkedin": "https://www.linkedin.com",
+    "leetcode": "https://leetcode.com",
+}
 
 
 def _get_windows_screenshots_dir() -> Path:
@@ -26,33 +37,31 @@ SCREENSHOT_DIR = _get_windows_screenshots_dir()
 
 def take_screenshot(label: str = "") -> str:
     """Captures the full Windows screen and saves it to the system Screenshots folder."""
-    SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    safe_label = "".join(c for c in label.strip() if c.isalnum() or c in ("-", "_"))
-    filename = (
-        f"screenshot_{safe_label}_{timestamp}.png"
-        if safe_label
-        else f"screenshot_{timestamp}.png"
-    )
-    filepath = SCREENSHOT_DIR / filename
+    try:
+        SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        safe_label = "".join(
+            c for c in label.strip() if c.isalnum() or c in ("-", "_")
+        )
+        filename = (
+            f"screenshot_{safe_label}_{timestamp}.png"
+            if safe_label
+            else f"screenshot_{timestamp}.png"
+        )
+        filepath = SCREENSHOT_DIR / filename
 
-    image = pyautogui.screenshot()
-    image.save(filepath)
-    return f"Screenshot saved to your Screenshots folder as {filename}."
-SITE_SHORTCUTS = {
-    "youtube": "https://www.youtube.com",
-    "google": "https://www.google.com",
-    "github": "https://github.com",
-    "gmail": "https://mail.google.com",
-    "chatgpt": "https://chatgpt.com",
-    "linkedin": "https://www.linkedin.com",
-    "leetcode": "https://leetcode.com",
-}
+        pyautogui.screenshot(str(filepath))
+        return f"Screenshot saved to your Screenshots folder as {filename}."
+    except Exception as exc:
+        return f"Failed to capture screenshot: {str(exc)}"
 
 
 def screenshot_website(site: str, wait_seconds: int = 4) -> str:
     """Opens a website in the browser, waits for it to load, and takes a screenshot."""
     cleaned = site.strip().lower()
+    if not cleaned:
+        return "Please provide a website name or URL to capture."
+
     if cleaned in SITE_SHORTCUTS:
         url = SITE_SHORTCUTS[cleaned]
         label = cleaned
@@ -63,16 +72,22 @@ def screenshot_website(site: str, wait_seconds: int = 4) -> str:
         url = f"https://{cleaned}" if "." in cleaned else f"https://www.{cleaned}.com"
         label = cleaned.replace(".", "_")
 
+    safe_wait = max(1, min(int(wait_seconds), 15))
     webbrowser.open_new_tab(url)
-    time.sleep(wait_seconds)
+    time.sleep(safe_wait)
     return take_screenshot(label=label)
 
 
 def read_clipboard() -> str:
     """Reads the current plain-text content from the Windows clipboard."""
-    text = pyperclip.paste()
+    try:
+        text = pyperclip.paste()
+    except Exception as exc:
+        return f"Could not read clipboard: {str(exc)}"
+
     if not text or not text.strip():
         return "Your clipboard is currently empty."
+
     preview = text.strip()
     if len(preview) > 250:
         preview = preview[:250] + "..."
@@ -84,5 +99,9 @@ def copy_to_clipboard(text: str) -> str:
     cleaned = text.strip()
     if not cleaned:
         return "Nothing to copy to the clipboard."
-    pyperclip.copy(cleaned)
-    return f"Copied to clipboard: {cleaned}"
+
+    try:
+        pyperclip.copy(cleaned)
+        return f"Copied to clipboard: {cleaned}"
+    except Exception as exc:
+        return f"Could not copy to clipboard: {str(exc)}"

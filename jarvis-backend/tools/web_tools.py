@@ -1,17 +1,23 @@
-import webbrowser
 import urllib.parse
+import webbrowser
 
 
 def open_website(url: str) -> str:
     """Opens a website URL in the default browser.
 
     Args:
-        url: Full URL to open, e.g. 'https://youtube.com'.
+        url: Full URL or domain to open, e.g. 'https://youtube.com'.
     """
-    if not url.startswith(("http://", "https://")):
-        url = "https://" + url
-    webbrowser.open(url)
-    return f"Opened {url}"
+    cleaned = url.strip()
+    if not cleaned:
+        return "Please provide a website URL to open."
+
+    if not cleaned.startswith(("http://", "https://")):
+        cleaned = "https://" + cleaned
+
+    webbrowser.open(cleaned)
+    return f"Opened {cleaned}."
+
 
 def search_google(query: str) -> str:
     """Searches Google in the default browser for the given query.
@@ -19,21 +25,35 @@ def search_google(query: str) -> str:
     Args:
         query: Search terms to look up.
     """
-    webbrowser.open(f"https://www.google.com/search?q={query.replace(' ', '+')}")
-    return f"Searched Google for {query}"
+    cleaned = query.strip()
+    if not cleaned:
+        return "Please provide a search query for Google."
+
+    encoded = urllib.parse.quote_plus(cleaned)
+    webbrowser.open(f"https://www.google.com/search?q={encoded}")
+    return f"Searched Google for {cleaned}."
+
 
 def play_on_youtube(query: str) -> str:
     """Searches YouTube and automatically plays the top matching song or video.
 
     Args:
-        song_name: The name of the song, artist, or video to play.
+        query: The name of the song, artist, or video to play.
     """
+    cleaned = query.strip()
+    if not cleaned:
+        return "Please tell me what song or video to play on YouTube."
+
     try:
         import pywhatkit
-        pywhatkit.playonyt(query)
-        return f"Playing {query} on YouTube."
+
+        pywhatkit.playonyt(cleaned)
+        return f"Playing {cleaned} on YouTube."
     except Exception:
-        return "Unable to reach YouTube right now. Please check your internet connection."
+        encoded = urllib.parse.quote_plus(cleaned)
+        webbrowser.open(f"https://www.youtube.com/results?search_query={encoded}")
+        return f"Opened YouTube search results for {cleaned}."
+
 
 def search_spotify(song_name: str) -> str:
     """Opens Spotify Web Player and searches for the given song or artist.
@@ -41,14 +61,19 @@ def search_spotify(song_name: str) -> str:
     Args:
         song_name: The name of the song or artist to search on Spotify.
     """
-    query = urllib.parse.quote(song_name)
-    webbrowser.open(f"https://open.spotify.com/search/{query}")
-    return f"Opened Spotify search for {song_name}"
+    cleaned = song_name.strip()
+    if not cleaned:
+        return "Please tell me what song or artist to search on Spotify."
+
+    encoded = urllib.parse.quote(cleaned)
+    webbrowser.open(f"https://open.spotify.com/search/{encoded}")
+    return f"Opened Spotify search for {cleaned}."
+
+
 def play_on_spotify(song_name: str) -> str:
-    """Searches YouTube and automatically plays the top matching song or video.
+    """Opens Spotify Web Player search for the requested song or artist.
 
     Args:
-        song_name: The name of the song, artist, or video to play.
+        song_name: The name of the song or artist to play on Spotify.
     """
-    pywhatkit.playonyt(song_name)
-    return f"Playing {song_name} on YouTube"
+    return search_spotify(song_name)

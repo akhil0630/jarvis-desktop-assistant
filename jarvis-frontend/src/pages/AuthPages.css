@@ -30,11 +30,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
   padding: 12px 20px;
 }
 
 .home-nav-actions {
   display: flex;
+  align-items: center;
   gap: 12px;
 }
 
@@ -191,9 +194,17 @@
   transition: transform 0.15s ease, box-shadow 0.2s ease;
 }
 
-.btn-primary:hover {
+.btn-primary:hover:not(:disabled) {
   transform: translateY(-1px);
   box-shadow: 0 0 20px rgba(0, 229, 255, 0.4);
+}
+
+.btn-primary:focus-visible,
+.btn-ghost:focus-visible,
+.auth-links a:focus-visible,
+.auth-links button:focus-visible {
+  outline: 2px solid #00e5ff;
+  outline-offset: 2px;
 }
 
 .btn-primary:disabled {
@@ -215,7 +226,7 @@
   transition: border-color 0.2s ease, background 0.2s ease;
 }
 
-.btn-ghost:hover {
+.btn-ghost:hover:not(:disabled) {
   border-color: #00e5ff;
   background: rgba(0, 229, 255, 0.12);
 }
@@ -240,7 +251,10 @@
 
 .auth-links {
   display: flex;
+  align-items: center;
   justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
   font-size: 0.82rem;
   color: #94a3b8;
 }
@@ -252,4 +266,18 @@
 
 .auth-links a:hover {
   text-decoration: underline;
+}
+
+@media (max-width: 640px) {
+  .home-shell {
+    padding: 16px;
+  }
+
+  .home-nav {
+    padding: 12px 14px;
+  }
+
+  .auth-card {
+    padding: 24px 20px;
+  }
 }

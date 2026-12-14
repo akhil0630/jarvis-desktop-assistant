@@ -1,13 +1,16 @@
-import random
-from datetime import datetime, timedelta, timezone
+import smtplib
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, EmailStr, Field
+
 from core.auth import (
     create_access_token,
+    create_and_send_otp,
     get_current_user,
     get_db_connection,
     hash_password,
     verify_password,
+    verify_stored_otp,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
@@ -64,7 +67,13 @@ def register_user(data: RegisterRequest):
         "message": "Account created successfully",
         "access_token": token,
         "token_type": "bearer",
-        "user": {"id": user_id, "full_name": data.full_name.strip(), "email": email},
+        "user": {
+            "id": user_id,
+            "full_name": data.full_name.strip(),
+            "email": email,
+            "city": "Hyderabad",
+            "gemini_api_key": "",
+        },
     }
 
 
@@ -73,7 +82,7 @@ def login_user(data: LoginRequest):
     email = data.email.lower().strip()
     conn = get_db_connection()
     user = conn.execute(
-        "SELECT id, full_name, email, password_hash, city FROM users WHERE email = ?",
+        "SELECT id, full_name, email, password_hash, city, gemini_api_key FROM users WHERE email = ?",
         (email,),
     ).fetchone()
     conn.close()
@@ -90,6 +99,7 @@ def login_user(data: LoginRequest):
             "full_name": user["full_name"],
             "email": user["email"],
             "city": user["city"],
+            "gemini_api_key": user["gemini_api_key"] or "",
         },
     }
 
@@ -103,7 +113,11 @@ def fetch_profile(current_user: dict = Depends(get_current_user)):
 def update_profile(data: UpdateProfileRequest, current_user: dict = Depends(get_current_user)):
     full_name = data.full_name.strip() if data.full_name else current_user["full_name"]
     city = data.city.strip() if data.city else current_user["city"]
-    api_key = data.gemini_api_key.strip() if data.gemini_api_key is not None else current_user["gemini_api_key"]
+    api_key = (
+        data.gemini_api_key.strip()
+        if data.gemini_api_key is not None
+        else current_user["gemini_api_key"]
+    )
 
     conn = get_db_connection()
     conn.execute(
@@ -130,23 +144,24 @@ def forgot_password(data: ForgotPasswordRequest):
     email = data.email.lower().strip()
     conn = get_db_connection()
     user = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
-    if not user:
-        conn.close()
-        # Return generic message so attackers cannot enumerate registered emails
-        return {"message": "If an account exists for that email, a 6-digit OTP has been sent."}
-
-    otp = f"{random.randint(100000, 999999)}"
-    expires_at = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
-
-    conn.execute(
-        "INSERT OR REPLACE INTO password_resets (email, otp, expires_at) VALUES (?, ?, ?)",
-        (email, otp, expires_at),
-    )
-    conn.commit()
     conn.close()
 
-    # Dev-mode output in terminal (can be swapped with SMTP email later)
-    print(f"\n[JARVIS AUTH] Password reset OTP for {email}: {otp} (valid 15 min)\n")
+    if not user:
+        # Generic response prevents email enumeration
+        return {"message": "If an account exists for that email, a 6-digit OTP has been sent."}
+
+    try:
+        create_and_send_otp(email, purpose="Password Reset")
+    except smtplib.SMTPAuthenticationError:
+        raise HTTPException(
+            status_code=500,
+            detail="Gmail SMTP login failed. Verify SMTP_USER and your 16-character App Password in .env.",
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to send OTP email: {str(exc)}",
+        )
 
     return {"message": "If an account exists for that email, a 6-digit OTP has been sent."}
 
@@ -154,25 +169,13 @@ def forgot_password(data: ForgotPasswordRequest):
 @router.post("/reset-password")
 def reset_password(data: ResetPasswordRequest):
     email = data.email.lower().strip()
-    conn = get_db_connection()
-    record = conn.execute(
-        "SELECT otp, expires_at FROM password_resets WHERE email = ?",
-        (email,),
-    ).fetchone()
 
-    if not record or record["otp"] != data.otp.strip():
-        conn.close()
-        raise HTTPException(status_code=400, detail="Invalid OTP code")
-
-    if datetime.now(timezone.utc) > datetime.fromisoformat(record["expires_at"]):
-        conn.execute("DELETE FROM password_resets WHERE email = ?", (email,))
-        conn.commit()
-        conn.close()
-        raise HTTPException(status_code=400, detail="OTP has expired. Request a new one.")
+    if not verify_stored_otp(email, data.otp):
+        raise HTTPException(status_code=400, detail="Invalid or expired OTP code")
 
     new_hash = hash_password(data.new_password)
+    conn = get_db_connection()
     conn.execute("UPDATE users SET password_hash = ? WHERE email = ?", (new_hash, email))
-    conn.execute("DELETE FROM password_resets WHERE email = ?", (email,))
     conn.commit()
     conn.close()
 

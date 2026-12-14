@@ -9,8 +9,8 @@ from .media_tools import (
     volume_mute,
 )
 from .notes_tools import add_note, list_notes, delete_note
-from .briefing_tools import get_weather, get_news, get_daily_briefing
-from .desktop_tools import take_screenshot, read_clipboard, copy_to_clipboard
+from .briefing_tools import get_news, get_daily_briefing
+from .weather_tools import get_weather
 from .desktop_tools import (
     take_screenshot,
     screenshot_website,
@@ -29,10 +29,11 @@ from .automation_tools import (
     close_desktop_app,
     restart_desktop_app,
     window_action,
+    activate_coding_mode,
+    deactivate_coding_mode,
 )
 from .file_tools import find_file, open_folder, open_file, launch_workspace
 from .routine_tools import run_routine, list_routines
-from .weather_tools import get_weather
 
 ALL_TOOLS = [
     get_current_time,
@@ -55,9 +56,9 @@ ALL_TOOLS = [
     get_news,
     get_daily_briefing,
     take_screenshot,
+    screenshot_website,
     read_clipboard,
     copy_to_clipboard,
-    screenshot_website,
     lock_pc,
     sleep_pc,
     set_timer,
@@ -71,6 +72,8 @@ ALL_TOOLS = [
     close_desktop_app,
     restart_desktop_app,
     window_action,
+    activate_coding_mode,
+    deactivate_coding_mode,
     find_file,
     open_folder,
     open_file,

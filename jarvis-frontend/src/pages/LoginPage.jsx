@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import "./AuthPages.css";
 
@@ -11,8 +11,14 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const { saveSession } = useAuth();
+  const { isAuthenticated, saveSession } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const redirectTo = location.state?.from?.pathname || "/dashboard";
+
+  if (isAuthenticated) {
+    return <Navigate to={redirectTo} replace />;
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -23,15 +29,20 @@ export default function LoginPage() {
       const res = await fetch(`${API_BASE}/api/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: email.trim(), password }),
       });
-      const data = await res.json();
+
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || "Invalid credentials");
 
       saveSession(data.access_token, data.user);
-      navigate("/dashboard");
+      navigate(redirectTo, { replace: true });
     } catch (err) {
-      setError(err.message);
+      setError(
+        err.message === "Failed to fetch"
+          ? "Cannot reach JARVIS backend. Make sure FastAPI is running."
+          : err.message
+      );
     } finally {
       setSubmitting(false);
     }
@@ -41,18 +52,26 @@ export default function LoginPage() {
     <div className="auth-shell">
       <div className="hud-card auth-card">
         <div className="auth-header">
-          <div className="mini-reactor"><div className="mini-reactor-tri" /></div>
+          <div className="mini-reactor" aria-hidden="true">
+            <div className="mini-reactor-tri" />
+          </div>
           <h2>Welcome Back</h2>
           <p>Sign in to launch your JARVIS HUD</p>
         </div>
 
-        {error && <div className="auth-alert error">{error}</div>}
+        {error && (
+          <div className="auth-alert error" role="alert">
+            {error}
+          </div>
+        )}
 
         <form className="auth-form" onSubmit={handleSubmit}>
           <div className="form-group">
-            <label>Email Address</label>
+            <label htmlFor="login-email">Email Address</label>
             <input
+              id="login-email"
               type="email"
+              autoComplete="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -61,9 +80,11 @@ export default function LoginPage() {
           </div>
 
           <div className="form-group">
-            <label>Password</label>
+            <label htmlFor="login-password">Password</label>
             <input
+              id="login-password"
               type="password"
+              autoComplete="current-password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -83,4 +104,4 @@ export default function LoginPage() {
       </div>
     </div>
   );
-}   
+}

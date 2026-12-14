@@ -22,15 +22,19 @@ export default function ForgotPasswordPage() {
     setSubmitting(true);
 
     try {
+      const cleanEmail = email.trim();
       const res = await fetch(`${API_BASE}/api/auth/forgot-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email: cleanEmail }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Failed to send OTP");
 
-      setMessage(data.message + " (Check your FastAPI terminal for the 6-digit dev OTP.)");
+      setEmail(cleanEmail);
+      setMessage(
+        data.message || "A 6-digit OTP has been sent to your registered email."
+      );
       setStep(2);
     } catch (err) {
       setError(err.message);
@@ -49,7 +53,11 @@ export default function ForgotPasswordPage() {
       const res = await fetch(`${API_BASE}/api/auth/reset-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, otp, new_password: newPassword }),
+        body: JSON.stringify({
+          email: email.trim(),
+          otp: otp.trim(),
+          new_password: newPassword,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Reset failed");
@@ -63,16 +71,26 @@ export default function ForgotPasswordPage() {
     }
   };
 
+  const handleChangeEmail = (e) => {
+    e.preventDefault();
+    setError("");
+    setMessage("");
+    setOtp("");
+    setStep(1);
+  };
+
   return (
     <div className="auth-shell">
       <div className="hud-card auth-card">
         <div className="auth-header">
-          <div className="mini-reactor"><div className="mini-reactor-tri" /></div>
+          <div className="mini-reactor">
+            <div className="mini-reactor-tri" />
+          </div>
           <h2>Reset Password</h2>
           <p>
             {step === 1
               ? "Enter your email to receive a 6-digit recovery OTP"
-              : "Enter the 6-digit OTP and choose a new password"}
+              : "Enter the 6-digit OTP sent to your email and choose a new password"}
           </p>
         </div>
 
@@ -101,11 +119,13 @@ export default function ForgotPasswordPage() {
               <label>6-Digit OTP</label>
               <input
                 type="text"
+                inputMode="numeric"
+                pattern="\d{6}"
                 required
                 maxLength={6}
                 minLength={6}
                 value={otp}
-                onChange={(e) => setOtp(e.target.value)}
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
                 placeholder="e.g., 482910"
               />
             </div>
@@ -131,7 +151,7 @@ export default function ForgotPasswordPage() {
         <div className="auth-links">
           <Link to="/login">← Back to Login</Link>
           {step === 2 && (
-            <a href="#resend" onClick={(e) => { e.preventDefault(); setStep(1); }}>
+            <a href="#resend" onClick={handleChangeEmail}>
               Change Email
             </a>
           )}

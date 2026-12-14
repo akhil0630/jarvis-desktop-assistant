@@ -1,11 +1,10 @@
-import os
 import subprocess
 import time
-import pyautogui
-import subprocess
 import webbrowser
+import pyautogui
 
 pyautogui.FAILSAFE = True  # Move mouse to top-left corner to emergency-stop
+pyautogui.PAUSE = 0.2      # Short safety pause after each GUI action
 
 APP_COMMANDS = {
     "chrome": {"launch": ["cmd", "/c", "start", "chrome"], "process": "chrome.exe"},
@@ -23,9 +22,11 @@ KEY_ALIASES = {
     "return": "enter",
     "delete": "del",
 }
+
 ACTIVE_MODES = {
     "coding": [],
 }
+
 
 def activate_coding_mode() -> str:
     """Launch Coding Mode apps and record them for later cleanup."""
@@ -33,7 +34,7 @@ def activate_coding_mode() -> str:
 
     # 1. Launch VS Code (adjust or add apps like "wt.exe" for Windows Terminal)
     try:
-        subprocess.Popen(["code"], shell=True)
+        subprocess.Popen(["cmd", "/c", "code"], shell=False)
         launched_exes.append("Code.exe")
     except Exception as e:
         print(f"[CODING MODE] Failed to launch VS Code: {e}")
@@ -41,7 +42,7 @@ def activate_coding_mode() -> str:
     # 2. Open developer reference tabs
     webbrowser.open("https://github.com")
 
-    # Save active session state (avoid adding msedge.exe/chrome.exe so your JARVIS HUD tab stays open)
+    # Save active session state (avoid adding chrome.exe/msedge.exe so your JARVIS HUD tab stays open)
     ACTIVE_MODES["coding"] = list(set(ACTIVE_MODES["coding"] + launched_exes))
 
     return "Coding mode activated. VS Code and GitHub are ready."
@@ -51,7 +52,6 @@ def deactivate_coding_mode() -> str:
     """Gracefully close apps that were opened by Coding Mode."""
     apps_to_close = ACTIVE_MODES.get("coding") or ["Code.exe"]
     closed = []
-    already_closed = []
 
     for exe in apps_to_close:
         # Graceful close (no /F) so VS Code prompts if files are unsaved
@@ -62,8 +62,6 @@ def deactivate_coding_mode() -> str:
         )
         if result.returncode == 0:
             closed.append(exe.replace(".exe", ""))
-        else:
-            already_closed.append(exe.replace(".exe", ""))
 
     ACTIVE_MODES["coding"] = []
 
@@ -71,7 +69,9 @@ def deactivate_coding_mode() -> str:
         return f"Coding mode deactivated. Closed: {', '.join(closed)}."
     return "Coding mode deactivated. All workspace apps were already closed."
 
+
 # --- Mouse Controls ---
+
 def move_mouse(x: int, y: int, relative: bool = False) -> str:
     """Moves the mouse cursor to (x, y) or by a relative offset."""
     if relative:
@@ -108,6 +108,7 @@ def scroll_screen(direction: str = "down", amount: int = 500) -> str:
 
 
 # --- Keyboard & Hotkeys ---
+
 def type_text(text: str) -> str:
     """Types text automatically into the currently focused input."""
     pyautogui.write(text, interval=0.03)
@@ -116,7 +117,11 @@ def type_text(text: str) -> str:
 
 def press_hotkey(keys: list[str]) -> str:
     """Presses a combination of keys simultaneously (e.g., ['ctrl', 'c'])."""
-    normalized = [KEY_ALIASES.get(k.strip().lower(), k.strip().lower()) for k in keys if k.strip()]
+    normalized = [
+        KEY_ALIASES.get(k.strip().lower(), k.strip().lower())
+        for k in keys
+        if k.strip()
+    ]
     if not normalized:
         return "No valid keys provided."
     pyautogui.hotkey(*normalized)
@@ -124,13 +129,14 @@ def press_hotkey(keys: list[str]) -> str:
 
 
 # --- App & Window Management ---
+
 def open_desktop_app(app_name: str) -> str:
     """Opens a desktop application like Chrome or VS Code."""
     key = app_name.strip().lower()
     if key in APP_COMMANDS:
         subprocess.Popen(APP_COMMANDS[key]["launch"], shell=False)
         return f"Opening {app_name}."
-    os.system(f'start "" "{app_name}"')
+    subprocess.Popen(["cmd", "/c", "start", "", app_name.strip()], shell=False)
     return f"Opening {app_name}."
 
 

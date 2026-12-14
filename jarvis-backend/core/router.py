@@ -1,6 +1,7 @@
 import re
 import webbrowser
 
+from core.memory import get_all_notes, remove_note, save_note
 from tools.system_tools import get_current_time, get_system_status, open_app
 from tools.web_tools import play_on_youtube, search_google, search_spotify
 from tools.briefing_tools import get_news, get_daily_briefing
@@ -13,7 +14,6 @@ from tools.media_tools import (
     volume_down,
     volume_mute,
 )
-from tools.notes_tools import add_note, list_notes, delete_note
 from tools.desktop_tools import (
     take_screenshot,
     screenshot_website,
@@ -50,7 +50,7 @@ def _clean_text(text: str) -> str:
     return cleaned.strip()
 
 
-def route_local_command(text: str) -> dict | None:
+def route_local_command(text: str, user_id: int = 1) -> dict | None:
     """
     Matches simple, predictable commands locally without calling Gemini.
     Returns {reply, action} if handled, or None to fall back to Gemini.
@@ -121,7 +121,7 @@ def route_local_command(text: str) -> dict | None:
         print("[LOCAL] volume_mute")
         return {"reply": "Toggled mute.", "action": "local:volume_mute"}
 
-    # 4.5. Notes & Reminders (Zero Quota)
+    # 4.5. Notes & Reminders (Zero Quota, Scoped Per User)
     note_add_match = re.match(
         r"^(?:take a note|add note|save note|note that|remember that|remind me to)\s*:?\s*(.+)$",
         cmd,
@@ -129,20 +129,27 @@ def route_local_command(text: str) -> dict | None:
     if note_add_match:
         content = note_add_match.group(1).strip()
         if content:
-            reply = add_note(content)
-            print(f"[LOCAL] add_note -> {reply}")
+            note_id = save_note(content, user_id=user_id)
+            reply = f"Saved note #{note_id}: {content}"
+            print(f"[LOCAL] add_note(user={user_id}) -> {reply}")
             return {"reply": reply, "action": "local:add_note"}
 
     if re.search(r"\b(show my notes|list notes|read my notes|what are my notes|my notes)\b", cmd):
-        reply = list_notes()
-        print("[LOCAL] list_notes")
+        notes = get_all_notes(user_id=user_id)
+        reply = (
+            "\n".join(f"#{n['id']}: {n['content']}" for n in notes)
+            if notes
+            else "You have no saved notes."
+        )
+        print(f"[LOCAL] list_notes(user={user_id})")
         return {"reply": reply, "action": "local:list_notes"}
 
     note_del_match = re.search(r"\b(?:delete|remove)\s+note\s+#?(\d+)\b", cmd)
     if note_del_match:
         note_id = int(note_del_match.group(1))
-        reply = delete_note(note_id)
-        print(f"[LOCAL] delete_note({note_id}) -> {reply}")
+        deleted = remove_note(note_id, user_id=user_id)
+        reply = f"Deleted note #{note_id}." if deleted else f"Note #{note_id} not found."
+        print(f"[LOCAL] delete_note({note_id}, user={user_id}) -> {reply}")
         return {"reply": reply, "action": "local:delete_note"}
 
     # 4.8. Weather, News & Daily Briefing (Zero Quota)
@@ -376,15 +383,17 @@ def route_local_command(text: str) -> dict | None:
     if routine_match:
         name = routine_match.group(1)
         return {"reply": run_routine(name), "action": f"local:routine_{name}"}
-# 4.995. Autonomous Multi-Step Web Agent (Any Website)
+
+    # 4.995. Autonomous Multi-Step Web Agent (Any Website, Scoped Per User)
     if re.search(
         r"\b(open|go to|visit)\s+[a-z0-9.-]+\s+and\s+(search|find|play|click|add|order|check|open|watch)\b",
         cmd,
         re.IGNORECASE,
     ) or re.search(r"\b(add\s+to\s+cart|play\s+.+\s+on\s+spotify)\b", cmd, re.IGNORECASE):
-        reply = run_web_agent(text)
-        print(f"[WEB AGENT] Queued -> {text}")
+        reply = run_web_agent(text, user_id=user_id)
+        print(f"[WEB AGENT] Queued (user={user_id}) -> {text}")
         return {"reply": reply, "action": "agent:web_browser"}
+
     # 5. Play on YouTube
     yt_match = re.match(r"^play\s+(.+?)(?:\s+on\s+youtube)?$", cmd)
     if yt_match and "spotify" not in cmd:
